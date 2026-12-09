@@ -122,6 +122,44 @@ test("editing the draft while recognition is pending leaves the combined text un
   assert.deepEqual(h.state.sent, []);
 });
 
+const image = (overrides: Record<string, unknown> = {}) => ({
+  type: "localImage", sourceProjectId: "A", path: "/shot.png", name: "shot.png", mimeType: "image/png", sizeBytes: 2048, ...overrides,
+});
+
+/** Host reads rebuild attachment objects, so the same attachment can arrive with another key order. */
+const reorder = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).reverse());
+
+function signatureOf(h: ReturnType<typeof setup>, attachments: readonly Record<string, unknown>[]) {
+  h.composer.replace({ ...h.composer.draft, attachments });
+  return captureComposerDestination({ kind: "thread", threadId: "A" })!.draft;
+}
+
+test("attachment key order does not change the draft signature", (t) => {
+  const h = setup(t);
+  assert.equal(signatureOf(h, [image()]), signatureOf(h, [reorder(image())]));
+});
+
+test("attachment path, size and text still change the draft signature", (t) => {
+  const h = setup(t);
+  const base = signatureOf(h, [image()]);
+  assert.notEqual(signatureOf(h, [image({ path: "/other.png" })]), base);
+  assert.notEqual(signatureOf(h, [image({ sizeBytes: 2049 })]), base);
+  signatureOf(h, [image()]);
+  h.edit("Keep. Now.");
+  assert.notEqual(captureComposerDestination({ kind: "thread", threadId: "A" })!.draft, base);
+});
+
+test("dictation auto-sends when the host rebuilds an attachment in another key order", async (t) => {
+  const h = setup(t);
+  h.composer.replace({ ...h.composer.draft, attachments: [image()] });
+  const destination = captureComposerDestination({ kind: "thread", threadId: "A" })!;
+  h.composer.replace({ ...h.composer.draft, attachments: [reorder(image())] });
+  assert.equal(await deliverToComposer(destination, "hello", "hello", options), true);
+  assert.equal(h.composer.draft.text, "Keep. hello");
+  assert.equal(h.composer.draft.attachments.length, 1);
+  assert.deepEqual(h.state.sent, ["Keep. hello"]);
+});
+
 test("adding an attachment while recognition is pending prevents auto-send", async (t) => {
   const h = setup(t);
   h.composer.replace({ ...h.composer.draft, attachments: [{ type: "localFile", path: "/new.txt", name: "new.txt" }] });

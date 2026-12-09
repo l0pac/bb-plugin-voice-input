@@ -11,7 +11,12 @@ export type ComposerDestination = {
 };
 
 export const currentComposerRoute = () => window.location.pathname + (window.location.search ?? "") + (window.location.hash ?? "");
-const draftSignature = (draft: ComposerDraftSnapshot) => JSON.stringify([draft.text, draft.mentions, draft.attachments]);
+const sortKeys = (_key: string, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)))
+  : value;
+/** Host snapshots rebuild their objects, so equal drafts can differ in key order; sort keys to compare content only. */
+const stableJson = (value: unknown) => JSON.stringify(value, sortKeys);
+const draftSignature = (draft: ComposerDraftSnapshot) => stableJson([draft.text, draft.mentions, draft.attachments]);
 
 export function captureDestinationFromComposer(composer: PluginComposerApi): ComposerDestination {
   return {
